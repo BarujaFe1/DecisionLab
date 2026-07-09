@@ -107,7 +107,7 @@ def load_demo_summary() -> dict:
 
 
 def default_policies() -> list[dict]:
-    """Two starter policies for comparison demos."""
+    """Three starter policies for comparison demos."""
     cost = {
         "true_positive": 40.0,
         "false_positive": -55.0,
@@ -122,11 +122,11 @@ def default_policies() -> list[dict]:
             "version": "1.0.0",
             "threshold": 0.72,
             "score_field": "risk_score",
-            "default_action": "review",
+            "default_action": "approve",
             "cost_matrix": cost,
             "rules": [
                 {
-                    "id": "r1",
+                    "id": "c-r1",
                     "name": "High risk escalate",
                     "action": "escalate",
                     "logic": "and",
@@ -137,7 +137,7 @@ def default_policies() -> list[dict]:
                     ],
                 },
                 {
-                    "id": "r2",
+                    "id": "c-r2",
                     "name": "High value review",
                     "action": "review",
                     "logic": "and",
@@ -145,6 +145,40 @@ def default_policies() -> list[dict]:
                     "conditions": [
                         {"field": "order_value", "op": ">=", "value": 250},
                         {"field": "risk_score", "op": ">=", "value": 0.55},
+                    ],
+                },
+            ],
+        },
+        {
+            "id": "policy-threshold-balanced",
+            "name": "Balanced Review Gate",
+            "description": "Mid threshold with review-first default for uncertain cases.",
+            "version": "1.0.0",
+            "threshold": 0.58,
+            "score_field": "risk_score",
+            "default_action": "review",
+            "cost_matrix": cost,
+            "rules": [
+                {
+                    "id": "b-r1",
+                    "name": "Risk + complaints",
+                    "action": "escalate",
+                    "logic": "and",
+                    "enabled": True,
+                    "conditions": [
+                        {"field": "risk_score", "op": ">=", "value": 0.58},
+                        {"field": "prior_complaints", "op": ">=", "value": 1},
+                    ],
+                },
+                {
+                    "id": "b-r2",
+                    "name": "Enterprise prioritize",
+                    "action": "prioritize",
+                    "logic": "and",
+                    "enabled": True,
+                    "conditions": [
+                        {"field": "segment", "op": "==", "value": "enterprise"},
+                        {"field": "risk_score", "op": ">=", "value": 0.5},
                     ],
                 },
             ],
@@ -160,7 +194,7 @@ def default_policies() -> list[dict]:
             "cost_matrix": cost,
             "rules": [
                 {
-                    "id": "r1",
+                    "id": "a-r1",
                     "name": "Medium risk act",
                     "action": "prioritize",
                     "logic": "or",
@@ -171,7 +205,7 @@ def default_policies() -> list[dict]:
                     ],
                 },
                 {
-                    "id": "r2",
+                    "id": "a-r2",
                     "name": "Loyalty discount gate",
                     "action": "discount",
                     "logic": "and",

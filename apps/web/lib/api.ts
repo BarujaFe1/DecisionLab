@@ -1,49 +1,50 @@
+import { DEMO_POLICIES } from "@/lib/engine/policies";
+import {
+  comparePolicies,
+  loadDemoCases,
+  simulatePolicy,
+  summarizeCases,
+} from "@/lib/engine/simulator";
 import type {
   CompareResult,
+  DecisionCase,
   DemoSummary,
   PolicyDefinition,
   SimulationResult,
 } from "@/types";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+let cachedCases: DecisionCase[] | null = null;
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`API ${path} failed: ${res.status}`);
-  }
-  return res.json() as Promise<T>;
+async function cases(): Promise<DecisionCase[]> {
+  if (!cachedCases) cachedCases = await loadDemoCases();
+  return cachedCases;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`API ${path} failed: ${res.status} ${text}`);
-  }
-  return res.json() as Promise<T>;
+/** Client-side lab API — no remote Python required for the live demo. */
+export async function fetchDemo(): Promise<DemoSummary> {
+  return summarizeCases(await cases());
 }
 
-export function fetchDemo(): Promise<DemoSummary> {
-  return getJson("/api/demo");
+export async function fetchDemoPolicies(): Promise<{ policies: PolicyDefinition[] }> {
+  return {
+    policies: DEMO_POLICIES.map((p) => ({
+      ...p,
+      cost_matrix: { ...p.cost_matrix },
+      rules: p.rules.map((r) => ({
+        ...r,
+        conditions: r.conditions.map((c) => ({ ...c })),
+      })),
+    })),
+  };
 }
 
-export function fetchDemoPolicies(): Promise<{ policies: PolicyDefinition[] }> {
-  return getJson("/api/demo/policies");
-}
-
-export function runSimulate(policy: PolicyDefinition): Promise<SimulationResult> {
-  return postJson("/api/simulate", {
-    policy,
-    include_audit: true,
-    sensitivity_steps: 9,
+export async function runSimulate(policy: PolicyDefinition): Promise<SimulationResult> {
+  return simulatePolicy(await cases(), policy, {
+    includeAudit: true,
+    sensitivitySteps: 9,
   });
 }
 
-export function runCompare(policies: PolicyDefinition[]): Promise<CompareResult> {
-  return postJson("/api/compare", { policies });
+export async function runCompare(policies: PolicyDefinition[]): Promise<CompareResult> {
+  return comparePolicies(await cases(), policies);
 }

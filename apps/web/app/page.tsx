@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -31,22 +31,48 @@ function newRule(): PolicyRule {
   };
 }
 
+function clonePolicy(p: PolicyDefinition): PolicyDefinition {
+  return {
+    ...p,
+    cost_matrix: { ...p.cost_matrix },
+    rules: p.rules.map((r) => ({
+      ...r,
+      conditions: r.conditions.map((c) => ({ ...c })),
+    })),
+  };
+}
+
 export default function HomePage() {
   const [demo, setDemo] = useState<DemoSummary | null>(null);
+  const [catalog, setCatalog] = useState<PolicyDefinition[]>([]);
   const [policy, setPolicy] = useState<PolicyDefinition | null>(null);
-  const [altPolicy, setAltPolicy] = useState<PolicyDefinition | null>(null);
   const [result, setResult] = useState<SimulationResult | null>(null);
   const [compare, setCompare] = useState<CompareResult | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
 
   useEffect(() => {
     Promise.all([fetchDemo(), fetchDemoPolicies()])
       .then(([demoSummary, policiesPayload]) => {
         setDemo(demoSummary);
-        const [a, b] = policiesPayload.policies;
-        setPolicy(a);
-        setAltPolicy(b);
+        const policies = policiesPayload.policies.map(clonePolicy);
+        setCatalog(policies);
+        const first = policies[0] ?? null;
+        setPolicy(first);
+        if (first) {
+          startTransition(async () => {
+            try {
+              const [sim, cmp] = await Promise.all([
+                runSimulate(first),
+                runCompare(policies),
+              ]);
+              setResult(sim);
+              setCompare(cmp);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Simulation failed");
+            }
+          });
+        }
       })
       .catch((err: Error) => setError(err.message));
   }, []);
@@ -62,33 +88,59 @@ export default function HomePage() {
     [result],
   );
 
-  async function onSimulate() {
-    if (!policy) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await runSimulate(policy);
-      setResult(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Simulation failed");
-    } finally {
-      setLoading(false);
-    }
+  function selectDemoPolicy(id: string) {
+    const found = catalog.find((p) => p.id === id);
+    if (!found) return;
+    const next = clonePolicy(found);
+    setPolicy(next);
+    startTransition(async () => {
+      setError(null);
+      try {
+        setResult(await runSimulate(next));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Simulation failed");
+      }
+    });
   }
 
-  async function onCompare() {
-    if (!policy || !altPolicy) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await runCompare([policy, altPolicy]);
-      setCompare(data);
-      setResult(data.results[0] ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Compare failed");
-    } finally {
-      setLoading(false);
-    }
+  function onSimulate() {
+    if (!policy) return;
+    startTransition(async () => {
+      setError(null);
+      try {
+        setResult(await runSimulate(policy));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Simulation failed");
+      }
+    });
+  }
+
+  function onCompareAll() {
+    if (!catalog.length) return;
+    startTransition(async () => {
+      setError(null);
+      try {
+        const data = await runCompare(catalog.map(clonePolicy));
+        setCompare(data);
+        const winner = data.results.find((r) => r.policy_id === data.winner_policy_id);
+        if (winner) setResult(winner);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Compare failed");
+      }
+    });
+  }
+
+  function exportMemo() {
+    if (!result) return;
+    const blob = new Blob([result.executive_memo], {
+      type: "text/markdown;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `decisionlab-memo-${result.policy_id}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function updateCost(key: keyof PolicyDefinition["cost_matrix"], value: number) {
@@ -121,48 +173,86 @@ export default function HomePage() {
     <main>
       <section className="hero">
         <div className="brand">DecisionLab</div>
-        <h1>Desenhe, simule e audite políticas de decisão antes da produção</h1>
+        <h1>Simule políticas de decisão antes da produção</h1>
         <p className="lead">
-          Compare regras e estratégias com custo esperado, restrições, sensibilidade e
-          cenários — em vez de decidir só por intuição.
+          MVP lab com dados sintéticos: matriz de custo, comparação de regras,
+          sensibilidade de threshold e trilha de auditoria. Útil para discutir trade-offs —
+          não é um motor de decisão automática em produção.
         </p>
         <div className="notice">
-          <strong>Decision Intelligence Notice:</strong> o DecisionLab é um laboratório de
-          simulação de políticas. Ele não promete decisão automática perfeita e não deve
-          ser usado para decisões automatizadas sobre indivíduos sem governança humana.
+          <strong>Responsible notice:</strong> esta é uma simulação offline em casos
+          sintéticos. <em>Simulação ≠ decisão automática em produção.</em> Não use para
+          aprovar, reprovar ou ranquear pessoas reais sem governança humana.
+        </div>
+        <div className="btn-row">
+          <button type="button" onClick={onCompareAll} disabled={pending || !catalog.length}>
+            {pending ? "Running…" : "Compare 3 demo policies"}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={exportMemo}
+            disabled={!result}
+          >
+            Export memo (.md)
+          </button>
         </div>
       </section>
 
       <section className="grid">
         <article className="panel">
-          <h2>Dataset sintético</h2>
+          <h2>Demo dataset</h2>
           {demo ? (
             <>
               <p className="muted">{demo.description}</p>
               <p className="kpi">{demo.rows}</p>
               <p className="muted">
-                casos · positive rate {(demo.positive_rate * 100).toFixed(1)}% ·{" "}
-                {demo.segments.length} segmentos
+                cases · positive rate {(demo.positive_rate * 100).toFixed(1)}% ·{" "}
+                {demo.segments.length} segments
               </p>
             </>
           ) : (
-            <p className="muted">Carregando casos operacionais sintéticos…</p>
+            <p className="muted">Loading synthetic operational cases…</p>
           )}
         </article>
         <article className="panel">
-          <h2>Jornada do laboratório</h2>
+          <h2>Checklist do lab</h2>
           <ol className="list">
-            <li>Policy builder (regras + threshold)</li>
-            <li>Cost matrix e trade-offs</li>
-            <li>Scenario simulator</li>
-            <li>Sensitivity / threshold explorer</li>
-            <li>Comparação de políticas + audit trail</li>
-            <li>Executive decision memo</li>
+            <li>Carregar demos (3 políticas starter)</li>
+            <li>Comparar políticas por custo esperado</li>
+            <li>Ver custo, sensibilidade e audit trail</li>
+            <li>Exportar o decision memo</li>
           </ol>
         </article>
       </section>
 
       {error ? <p className="error">{error}</p> : null}
+
+      {catalog.length ? (
+        <>
+          <h2 className="section-title">Demo policies</h2>
+          <section className="grid">
+            {catalog.map((p) => (
+              <article
+                key={p.id}
+                className="panel"
+                style={{
+                  outline:
+                    policy?.id === p.id ? "1px solid var(--accent)" : undefined,
+                  cursor: "pointer",
+                }}
+                onClick={() => selectDemoPolicy(p.id)}
+              >
+                <h2>{p.name}</h2>
+                <p className="muted">{p.description}</p>
+                <p className="muted" style={{ marginTop: "0.65rem" }}>
+                  threshold {p.threshold.toFixed(2)} · {p.rules.length} rules
+                </p>
+              </article>
+            ))}
+          </section>
+        </>
+      ) : null}
 
       {policy ? (
         <>
@@ -173,7 +263,7 @@ export default function HomePage() {
               <p className="muted">{policy.description}</p>
               <div className="controls">
                 <label>
-                  Nome da política
+                  Policy name
                   <input
                     value={policy.name}
                     onChange={(e) => setPolicy({ ...policy, name: e.target.value })}
@@ -256,7 +346,7 @@ export default function HomePage() {
                       </select>
                     </label>
                     <label>
-                      Score gate
+                      Primary gate value
                       <input
                         type="number"
                         step={0.01}
@@ -279,16 +369,16 @@ export default function HomePage() {
                 >
                   Add rule
                 </button>
-                <button type="button" onClick={onSimulate} disabled={loading}>
-                  {loading ? "Simulating…" : "Run simulator"}
+                <button type="button" onClick={onSimulate} disabled={pending}>
+                  {pending ? "Simulating…" : "Run simulator"}
                 </button>
                 <button
                   type="button"
                   className="secondary"
-                  onClick={onCompare}
-                  disabled={loading || !altPolicy}
+                  onClick={onCompareAll}
+                  disabled={pending}
                 >
-                  Compare vs aggressive
+                  Compare demos
                 </button>
               </div>
             </article>
@@ -296,8 +386,8 @@ export default function HomePage() {
             <article className="panel">
               <h2>Cost Matrix</h2>
               <p className="muted">
-                Defina o custo/benefício de cada célula da confusão. O simulador otimiza
-                conversas de trade-off, não “acurácia cega”.
+                Edit TP/FP/FN/TN economics. The lab optimizes trade-off conversations, not
+                blind accuracy.
               </p>
               <div className="matrix">
                 {(
@@ -319,10 +409,10 @@ export default function HomePage() {
                 ))}
               </div>
 
-              <h3>Fairness / constraint panel</h3>
+              <h3>Segment gap (descriptive)</h3>
               <p className="muted">
-                Após simular, o painel reporta gaps de action-rate por segmento no dataset
-                sintético. Use como alerta de revisão humana — não como auditoria legal.
+                After simulation, action-rate gaps by segment are a human-review signal —
+                not a legal fairness audit.
               </p>
               {result ? (
                 <div className="kpi-row" style={{ marginTop: "0.85rem" }}>
@@ -350,7 +440,7 @@ export default function HomePage() {
           <h2 className="section-title">Scenario Simulator</h2>
           <section className="grid">
             <article className="panel">
-              <h2>Resultados — {result.policy_name}</h2>
+              <h2>Results — {result.policy_name}</h2>
               <div className="kpi-row">
                 <div className="kpi-card">
                   <div className="label">Expected cost</div>
@@ -393,7 +483,7 @@ export default function HomePage() {
 
           <h2 className="section-title">Threshold Explorer</h2>
           <section className="panel">
-            <h2>Sensitivity — custo vs threshold</h2>
+            <h2>Sensitivity — cost vs threshold</h2>
             <div className="chart-box">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData}>
@@ -439,9 +529,9 @@ export default function HomePage() {
 
           {compare ? (
             <>
-              <h2 className="section-title">Version Comparison</h2>
+              <h2 className="section-title">Policy Comparison</h2>
               <section className="panel">
-                <h2>Policy ranking by expected cost</h2>
+                <h2>Ranking by expected cost (synthetic demo)</h2>
                 <p className="muted">{compare.summary}</p>
                 <div className="table-wrap" style={{ marginTop: "0.85rem" }}>
                   <table>
@@ -478,7 +568,7 @@ export default function HomePage() {
 
           <h2 className="section-title">Decision Audit Trail</h2>
           <section className="panel">
-            <h2>Sample decisions (first {result.audit_trail.length})</h2>
+            <h2>Sample decisions (first {Math.min(25, result.audit_trail.length)})</h2>
             <div className="table-wrap">
               <table>
                 <thead>
@@ -517,6 +607,11 @@ export default function HomePage() {
 
           <h2 className="section-title">Executive Decision Memo</h2>
           <section className="panel">
+            <div className="btn-row" style={{ marginBottom: "0.75rem" }}>
+              <button type="button" className="secondary" onClick={exportMemo}>
+                Export memo (.md)
+              </button>
+            </div>
             <pre className="memo">{result.executive_memo}</pre>
             <p className="muted" style={{ marginTop: "0.75rem" }}>
               {result.notice}

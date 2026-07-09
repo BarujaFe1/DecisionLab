@@ -30,6 +30,14 @@
   <img src="./assets/hero-cover.png" alt="DecisionLab product overview" width="100%" />
 </p>
 
+<p align="center">
+  <a href="https://decision-lab.vercel.app"><strong>🌐 Live Demo</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/BarujaFe1/DecisionLab"><strong>GitHub</strong></a>
+</p>
+
+> **Live demo note:** the public Vercel lab runs a **frontend-first** simulator in the browser (synthetic cases + 3 demo policies). The FastAPI package remains available for local/API workflows. This is a simulation lab — **not** an automated production decision engine.
+
 ---
 
 ## 1. Visão Geral / Overview
@@ -313,21 +321,34 @@ Compare Policies / Audit / Memo
 
 ## 🚀 Quick Start / Início Rápido
 
-### Pré-requisitos
+### Live Demo
+Abra o lab publicado: **[https://decision-lab.vercel.app](https://decision-lab.vercel.app)**
+
+Checklist rápido na demo:
+1. Carregar as 3 políticas demo
+2. Comparar por custo esperado
+3. Explorar custo / sensibilidade / audit trail
+4. Exportar o decision memo (`.md`)
+
+### Pré-requisitos (local)
 - **Node.js** v20 ou superior.
-- **Python** v3.10 ou superior (preferencialmente Python 3.12).
+- **Python** v3.10 ou superior (opcional — só se for usar a API FastAPI).
 - **Git**
 
-### Opção 1 — Execução integrada no Windows
-Na pasta raiz do projeto, dê dois cliques ou execute no console:
+### Opção 1 — Frontend-only (mesmo modo da Vercel)
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+*Lab em [http://localhost:3000](http://localhost:3000). A simulação roda no browser com `public/data/ops_decision_cases.json`.*
+
+### Opção 2 — Execução integrada no Windows (web + API)
 ```bash
 start.bat
 ```
-Este script inicializa automaticamente o ambiente virtual Python (`.venv`), instala as dependências, inicia o backend FastAPI na porta `8000`, o frontend Next.js na porta `3000` e abre a aplicação no navegador padrão.
 
-### Opção 2 — Execução manual
-
-#### 1. Backend FastAPI (`apps/api`)
+### Opção 3 — API FastAPI manual (`apps/api`)
 ```bash
 cd apps/api
 python -m venv .venv
@@ -336,15 +357,7 @@ source .venv/bin/activate          # Linux/macOS
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
-*API ativa em [http://127.0.0.1:8000](http://127.0.0.1:8000). Docs interativos em `/docs`.*
-
-#### 2. Frontend Next.js (`apps/web`)
-```bash
-cd apps/web
-npm install
-npm run dev
-```
-*Frontend ativo em [http://localhost:3000](http://localhost:3000).*
+*API em [http://127.0.0.1:8000](http://127.0.0.1:8000). Docs em `/docs`.*
 
 ---
 

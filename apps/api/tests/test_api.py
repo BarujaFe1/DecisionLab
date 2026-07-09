@@ -97,7 +97,7 @@ def test_compare_endpoint() -> None:
     assert cmp.status_code == 200
     body = cmp.json()
     assert body["winner_policy_id"]
-    assert len(body["rankings"]) == 2
+    assert len(body["rankings"]) == 3
 
 
 def test_simulate_policy_service() -> None:

@@ -178,7 +178,7 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
-  align-items: end;
+  align-items: flex-end;
   margin: 1rem 0;
 }
 
