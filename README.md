@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-  <a href="https://decision-lab.vercel.app"><strong>🌐 Live Demo</strong></a>
+  <a href="https://decision-lab-demo.vercel.app"><strong>🌐 Live Demo</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/BarujaFe1/DecisionLab"><strong>GitHub</strong></a>
 </p>
@@ -322,7 +322,7 @@ Compare Policies / Audit / Memo
 ## 🚀 Quick Start / Início Rápido
 
 ### Live Demo
-Abra o lab publicado: **[https://decision-lab.vercel.app](https://decision-lab.vercel.app)**
+Abra o lab publicado: **[https://decision-lab-demo.vercel.app](https://decision-lab-demo.vercel.app)**
 
 Checklist rápido na demo:
 1. Carregar as 3 políticas demo
