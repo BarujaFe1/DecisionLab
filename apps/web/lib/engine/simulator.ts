@@ -328,6 +328,16 @@ export function comparePolicies(
   cases: DecisionCase[],
   policies: PolicyDefinition[],
 ): CompareResult {
+  if (policies.length === 0) {
+    return {
+      rankings: [],
+      winner_policy_id: "",
+      summary:
+        "No policies to compare. Load at least two demo policies before ranking by expected cost.",
+      results: [],
+    };
+  }
+
   const results = policies.map((p) =>
     simulatePolicy(cases, p, { includeAudit: false, sensitivitySteps: 9 }),
   );
@@ -343,7 +353,7 @@ export function comparePolicies(
     }))
     .sort((a, b) => a.expected_cost - b.expected_cost);
 
-  const winner = rankings[0];
+  const winner = rankings[0]!;
   return {
     rankings,
     winner_policy_id: winner.policy_id,

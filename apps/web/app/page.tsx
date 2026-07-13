@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -49,33 +49,8 @@ export default function HomePage() {
   const [result, setResult] = useState<SimulationResult | null>(null);
   const [compare, setCompare] = useState<CompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  useEffect(() => {
-    Promise.all([fetchDemo(), fetchDemoPolicies()])
-      .then(([demoSummary, policiesPayload]) => {
-        setDemo(demoSummary);
-        const policies = policiesPayload.policies.map(clonePolicy);
-        setCatalog(policies);
-        const first = policies[0] ?? null;
-        setPolicy(first);
-        if (first) {
-          startTransition(async () => {
-            try {
-              const [sim, cmp] = await Promise.all([
-                runSimulate(first),
-                runCompare(policies),
-              ]);
-              setResult(sim);
-              setCompare(cmp);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Simulation failed");
-            }
-          });
-        }
-      })
-      .catch((err: Error) => setError(err.message));
-  }, []);
+  const [booting, setBooting] = useState(true);
+  const [pending, setPending] = useState(false);
 
   const chartData = useMemo(
     () =>
@@ -88,47 +63,93 @@ export default function HomePage() {
     [result],
   );
 
-  function selectDemoPolicy(id: string) {
-    const found = catalog.find((p) => p.id === id);
-    if (!found) return;
-    const next = clonePolicy(found);
-    setPolicy(next);
-    startTransition(async () => {
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setBooting(true);
+      setError(null);
+      try {
+        const [demoSummary, policiesPayload] = await Promise.all([
+          fetchDemo(),
+          fetchDemoPolicies(),
+        ]);
+        if (cancelled) return;
+        setDemo(demoSummary);
+        const policies = policiesPayload.policies.map(clonePolicy);
+        setCatalog(policies);
+        const first = policies[0] ?? null;
+        setPolicy(first);
+        if (first) {
+          const [sim, cmp] = await Promise.all([
+            runSimulate(first),
+            runCompare(policies),
+          ]);
+          if (cancelled) return;
+          setResult(sim);
+          setCompare(cmp);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load demo lab");
+        }
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const selectDemoPolicy = useCallback(
+    async (id: string) => {
+      const found = catalog.find((p) => p.id === id);
+      if (!found) return;
+      const next = clonePolicy(found);
+      setPolicy(next);
+      setPending(true);
       setError(null);
       try {
         setResult(await runSimulate(next));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Simulation failed");
+      } finally {
+        setPending(false);
       }
-    });
-  }
+    },
+    [catalog],
+  );
 
-  function onSimulate() {
+  async function onSimulate() {
     if (!policy) return;
-    startTransition(async () => {
-      setError(null);
-      try {
-        setResult(await runSimulate(policy));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Simulation failed");
-      }
-    });
+    setPending(true);
+    setError(null);
+    try {
+      setResult(await runSimulate(policy));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Simulation failed");
+    } finally {
+      setPending(false);
+    }
   }
 
-  function onCompareAll() {
+  async function onCompareAll() {
     if (!catalog.length) return;
-    startTransition(async () => {
-      setError(null);
-      try {
-        const data = await runCompare(catalog.map(clonePolicy));
-        setCompare(data);
-        const winner = data.results.find((r) => r.policy_id === data.winner_policy_id);
-        if (winner) setResult(winner);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Compare failed");
-      }
-    });
+    setPending(true);
+    setError(null);
+    try {
+      const data = await runCompare(catalog.map(clonePolicy));
+      setCompare(data);
+      const winner = data.results.find((r) => r.policy_id === data.winner_policy_id);
+      if (winner) setResult(winner);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Compare failed");
+    } finally {
+      setPending(false);
+    }
   }
+
+  const busy = booting || pending;
 
   function exportMemo() {
     if (!result) return;
@@ -179,30 +200,38 @@ export default function HomePage() {
           sensibilidade de threshold e trilha de auditoria. Útil para discutir trade-offs —
           não é um motor de decisão automática em produção.
         </p>
-        <div className="notice">
+        <div className="notice" role="note">
           <strong>Responsible notice:</strong> esta é uma simulação offline em casos
           sintéticos. <em>Simulação ≠ decisão automática em produção.</em> Não use para
           aprovar, reprovar ou ranquear pessoas reais sem governança humana.
         </div>
         <div className="btn-row">
-          <button type="button" onClick={onCompareAll} disabled={pending || !catalog.length}>
+          <button type="button" onClick={() => void onCompareAll()} disabled={busy || !catalog.length}>
             {pending ? "Running…" : "Compare 3 demo policies"}
           </button>
           <button
             type="button"
             className="secondary"
             onClick={exportMemo}
-            disabled={!result}
+            disabled={!result || busy}
           >
             Export memo (.md)
           </button>
         </div>
       </section>
 
+      {error ? (
+        <p className="error" role="alert" aria-live="assertive">
+          {error}
+        </p>
+      ) : null}
+
       <section className="grid">
         <article className="panel">
           <h2>Demo dataset</h2>
-          {demo ? (
+          {booting ? (
+            <p className="muted">Loading synthetic operational cases…</p>
+          ) : demo ? (
             <>
               <p className="muted">{demo.description}</p>
               <p className="kpi">{demo.rows}</p>
@@ -212,7 +241,7 @@ export default function HomePage() {
               </p>
             </>
           ) : (
-            <p className="muted">Loading synthetic operational cases…</p>
+            <p className="muted">No demo dataset loaded.</p>
           )}
         </article>
         <article className="panel">
@@ -226,30 +255,35 @@ export default function HomePage() {
         </article>
       </section>
 
-      {error ? <p className="error">{error}</p> : null}
-
       {catalog.length ? (
         <>
           <h2 className="section-title">Demo policies</h2>
-          <section className="grid">
-            {catalog.map((p) => (
-              <article
-                key={p.id}
-                className="panel"
-                style={{
-                  outline:
-                    policy?.id === p.id ? "1px solid var(--accent)" : undefined,
-                  cursor: "pointer",
-                }}
-                onClick={() => selectDemoPolicy(p.id)}
-              >
-                <h2>{p.name}</h2>
-                <p className="muted">{p.description}</p>
-                <p className="muted" style={{ marginTop: "0.65rem" }}>
-                  threshold {p.threshold.toFixed(2)} · {p.rules.length} rules
-                </p>
-              </article>
-            ))}
+          <section className="grid" aria-label="Demo policy catalog">
+            {catalog.map((p) => {
+              const selected = policy?.id === p.id;
+              return (
+                <article
+                  key={p.id}
+                  className={`panel selectable ${selected ? "selected" : ""}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={selected}
+                  onClick={() => void selectDemoPolicy(p.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      void selectDemoPolicy(p.id);
+                    }
+                  }}
+                >
+                  <h2>{p.name}</h2>
+                  <p className="muted">{p.description}</p>
+                  <p className="muted" style={{ marginTop: "0.65rem" }}>
+                    threshold {p.threshold.toFixed(2)} · {p.rules.length} rules
+                  </p>
+                </article>
+              );
+            })}
           </section>
         </>
       ) : null}
@@ -369,14 +403,14 @@ export default function HomePage() {
                 >
                   Add rule
                 </button>
-                <button type="button" onClick={onSimulate} disabled={pending}>
+                <button type="button" onClick={() => void onSimulate()} disabled={busy}>
                   {pending ? "Simulating…" : "Run simulator"}
                 </button>
                 <button
                   type="button"
                   className="secondary"
-                  onClick={onCompareAll}
-                  disabled={pending}
+                  onClick={() => void onCompareAll()}
+                  disabled={busy}
                 >
                   Compare demos
                 </button>
@@ -527,7 +561,7 @@ export default function HomePage() {
             </div>
           </section>
 
-          {compare ? (
+          {compare && compare.rankings.length > 0 ? (
             <>
               <h2 className="section-title">Policy Comparison</h2>
               <section className="panel">
