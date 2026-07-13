@@ -1,0 +1,14 @@
+{
+  "name": "decisionlab",
+  "private": true,
+  "description": "DecisionLab monorepo — frontend-first policy simulation lab",
+  "scripts": {
+    "dev": "npm --prefix apps/web run dev",
+    "build": "npm --prefix apps/web run build",
+    "lint": "npm --prefix apps/web run lint",
+    "typecheck": "npm --prefix apps/web run typecheck",
+    "test": "npm --prefix apps/web run test",
+    "test:api": "cd apps/api && python -m pytest -q",
+    "start": "npm --prefix apps/web run start"
+  }
+}
